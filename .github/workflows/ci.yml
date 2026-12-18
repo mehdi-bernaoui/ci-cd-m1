@@ -1,29 +1,70 @@
-name: CI - Tests and Docker build
+name: CI/CD - Tests, Build and Push
+
 on:
   push:
     branches: [main]
     tags: ['**']
+
 permissions:
   contents: read
+
 jobs:
   test:
     runs-on: ubuntu-latest
+
     steps:
-      - uses: actions/checkout@v6
-      - uses: actions/setup-node@v7
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
         with:
           node-version: '22'
           cache: npm
-      - run: npm ci
-      - run: npm test
-  build:
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run tests
+        run: npm test
+
+  build-and-push:
     needs: test
     runs-on: ubuntu-latest
+
+    permissions:
+      contents: read
+      packages: write
+
     steps:
-      - uses: actions/checkout@v6
-      - name: Build development image
-        if: github.ref == 'refs/heads/main'
-        run: docker build --target development -t ci-cd-m1:dev .
-      - name: Build production image
-        if: github.ref_type == 'tag'
-        run: docker build --target production -t ci-cd-m1:prod .
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Configure image
+        run: |
+          echo "IMAGE=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_ENV"
+
+          if [ "$GITHUB_REF_TYPE" = "tag" ]; then
+            VERSION=$(echo "$GITHUB_REF_NAME" | sed 's/[^a-zA-Z0-9_.-]/-/g' | cut -c1-123)
+            echo "TARGET=production" >> "$GITHUB_ENV"
+            echo "TAG=prod-$VERSION" >> "$GITHUB_ENV"
+          else
+            echo "TARGET=development" >> "$GITHUB_ENV"
+            echo "TAG=dev" >> "$GITHUB_ENV"
+          fi
+
+      - name: Build Docker image
+        run: |
+          docker build --target "$TARGET" \
+            --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" \
+            -t "$IMAGE:$TAG" .
+
+      - name: Login to GHCR
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io \
+            -u "$GITHUB_ACTOR" --password-stdin
+
+      - name: Push Docker image
+        run: docker push "$IMAGE:$TAG"
