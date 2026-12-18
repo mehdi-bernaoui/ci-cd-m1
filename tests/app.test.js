@@ -5,7 +5,7 @@ beforeEach(() => { app = createApp(); });
 
 test('GET /health returns ok', async () => {
   const res = await request(app).get('/health');
-  expect(res.status).toBe(500);
+  expect(res.status).toBe(200);
   expect(res.body).toEqual({ status: 'ok' });
 });
 test('GET /tasks returns an empty list initially', async () => {
